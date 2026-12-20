@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101114">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MangaVoice AI">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<title>MangaVoice AI — Lector local</title>
+<style>
+:root{color-scheme:dark;--bg:#101114;--panel:#1b1d22;--line:#30333a;--muted:#a5a9b2;--accent:#a9e3c1;--ink:#f4f4f5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:19px;margin:0} .sub{font-size:12px;color:var(--muted);margin-top:3px}
+main{max-width:1100px;margin:auto;padding:14px;display:grid;gap:12px}
+.toolbar,.controls,.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.filebtn,select,input[type=range]{font:inherit}
+button,.filebtn{background:#292c33;color:var(--ink);border:1px solid #41454f;border-radius:10px;padding:10px 13px;cursor:pointer}
+button.primary{background:var(--accent);color:#142019;border-color:var(--accent);font-weight:650}
+button:disabled{opacity:.4;cursor:not-allowed}
+input[type=file]{display:none}select{background:#292c33;color:var(--ink);border:1px solid #41454f;border-radius:9px;padding:9px;max-width:100%}
+.viewer{background:#25272d;border:1px solid var(--line);border-radius:14px;min-height:45vh;display:flex;align-items:center;justify-content:center;overflow:auto;padding:10px}
+#pageWrap{position:relative;max-width:100%;line-height:0}#pdfCanvas{display:block;max-width:100%;height:auto;background:white}
+#overlay{position:absolute;inset:0;pointer-events:none}
+.word{position:absolute;pointer-events:auto;border:1px solid transparent;background:transparent;color:transparent;padding:0;line-height:1;overflow:hidden}
+.word.active{background:rgba(255,220,70,.55);outline:2px solid #ffd83d;border-radius:3px}
+.word.block{background:rgba(80,190,130,.16);outline:1px solid rgba(80,190,130,.6);border-radius:3px}
+.caption{color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.controls{display:grid;gap:10px}.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.row label{color:var(--muted);font-size:13px}
+#status{color:var(--accent);min-height:20px;font-size:13px}
+#recognized{width:100%;min-height:100px;background:#121419;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:14px/1.5 inherit}
+#recognized:focus{outline:2px solid var(--accent)}
+@media(max-width:650px){.grid{grid-template-columns:1fr}.viewer{min-height:35vh}header{padding:12px}}
+</style>
+</head>
+<body>
+<header><div><h1>MangaVoice AI</h1><div class="sub">Lector experimental · PDF procesado en este dispositivo</div></div><span class="caption">v0.1</span></header>
+<main>
+<section class="toolbar">
+<label class="filebtn" for="pdfFile">＋ Importar PDF</label><input id="pdfFile" type="file" accept="application/pdf">
+<button id="prev" disabled>‹ Página</button><span id="pageInfo" class="caption">Sin PDF</span><button id="next" disabled>Página ›</button>
+<select id="viewMode" aria-label="Modo de visualización"><option value="full">Página completa</option><option value="panel">Modo viñeta</option></select>
+<button id="ocrBtn" disabled>Detectar texto (OCR)</button>
+</section>
+<section class="viewer"><div id="pageWrap"><canvas id="pdfCanvas"></canvas><div id="overlay"></div></div></section>
+<section class="grid">
+<div class="controls">
+<strong>Lectura en voz alta</strong>
+<div class="row"><button id="play" class="primary" disabled>▶ Leer</button><button id="pause" disabled>Ⅱ Pausar</button><button id="stop" disabled>■ Detener</button></div>
+<div class="row"><label for="rate">Velocidad</label><input id="rate" type="range" min=".65" max="1.5" step=".05" value="1"><span id="rateVal">1×</span></div>
+<div class="row"><label for="voice">Voz del iPad</label><select id="voice"><option value="">Predeterminada</option></select></div>
+<div class="row"><label for="character">Personaje</label><select id="character"><option>Narrador</option><option>Luffy</option><option>Zoro</option><option>Nami</option><option>Sanji</option><option>Usopp</option><option>Otro</option></select></div>
+<div class="caption">Las voces son las instaladas en iPadOS. El personaje sirve como etiqueta; no clona actores ni cambia automáticamente de voz.</div>
+</div>
+<div class="controls">
+<strong>Texto reconocido</strong>
+<textarea id="recognized" placeholder="Importa un PDF y pulsa «Detectar texto». También puedes corregir aquí el reconocimiento antes de leer."></textarea>
+<div class="row"><button id="readText" disabled>Leer texto editado</button><button id="clear" disabled>Limpiar resaltado</button></div>
+<div id="status" role="status">Esperando un PDF.</div>
+</div>
+</section>
+<p class="caption">Privacidad: el PDF y el OCR se procesan en esta pestaña. Las bibliotecas se cargan desde CDN, por lo que necesitas conexión a Internet. No se envía el PDF a un servidor.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+(() => {
+const $=id=>document.getElementById(id);
+const canvas=$('pdfCanvas'),ctx=canvas.getContext('2d'),overlay=$('overlay');
+let pdf=null,page=1,words=[],worker=null,currentUtterance=null,activeWord=-1;
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}
+if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+function status(s){$('status').textContent=s}
+window.addEventListener('error',e=>{status('Error de la aplicación: '+(e.message||'error desconocido'));});
+window.addEventListener('unhandledrejection',e=>{const r=e.reason;status('Error: '+(r&&r.message?r.message:String(r)));});
+function updateButtons(){const loaded=!!pdf;$('prev').disabled=!loaded||page<=1;$('next').disabled=!loaded||page>=pdf.numPages;$('ocrBtn').disabled=!loaded;$('play').disabled=!words.length;$('readText').disabled=!$('recognized').value.trim();$('clear').disabled=!words.length}
+async function renderPage(){
+ if(!pdf)return;
+ const p=await pdf.getPage(page),base=p.getViewport({scale:1});
+ const maxW=Math.min(window.innerWidth-48,1000),scale=Math.min(maxW/base.width,1.8);
+ const vp=p.getViewport({scale});
+ const dpr=Math.min(window.devicePixelRatio||1,2);
+ canvas.width=Math.floor(vp.width*dpr);canvas.height=Math.floor(vp.height*dpr);
+ canvas.style.width=vp.width+'px';canvas.style.height=vp.height+'px';
+ await p.render({canvasContext:ctx,viewport:vp, transform:[dpr,0,0,dpr,0,0]}).promise;
+ overlay.style.width=vp.width+'px';overlay.style.height=vp.height+'px';
+ overlay.innerHTML='';words=[];activeWord=-1;$('recognized').value='';updateButtons();
+ $('pageInfo').textContent=`Página ${page} de ${pdf.numPages}`;
+}
+$('pdfFile').addEventListener('change',async e=>{
+ const f=e.target.files && e.target.files[0];
+ if(!f){status('No se seleccionó ningún archivo.');return}
+ const fileName=(f.name||'').toLowerCase();
+ // En iPadOS algunos proveedores de Archivos devuelven un MIME vacío o genérico.
+ if(f.type && f.type!=='application/pdf' && !fileName.endsWith('.pdf')){
+   status('El archivo seleccionado no parece ser un PDF.');e.target.value='';return;
+ }
+ try{
+   if(!window.pdfjsLib) throw new Error('No se pudo cargar PDF.js. Comprueba la conexión a Internet y vuelve a abrir la página.');
+   status('Leyendo '+(f.name||'PDF')+'…');
+   const data=new Uint8Array(await f.arrayBuffer());
+   if(data.length<5 || String.fromCharCode(...data.slice(0,5))!=='%PDF-') throw new Error('El archivo no contiene una cabecera PDF válida.');
+   status('Abriendo PDF ('+Math.round(data.length/1024)+' KB)…');
+   const loadingTask=pdfjsLib.getDocument({data});
+   loadingTask.onProgress=({loaded,total})=>{
+     if(total) status('Cargando PDF: '+Math.round(loaded/total*100)+'%');
+   };
+   const loadedPdf=await loadingTask.promise;
+   pdf=loadedPdf;page=1;
+   await renderPage();
+   status('PDF cargado correctamente. Ahora pulsa «Detectar texto (OCR)».');
+ }catch(err){
+   console.error(err);
+   status('Error al importar: '+(err && err.message ? err.message : String(err)));
+ }finally{
+   // Permite volver a seleccionar el mismo documento si hace falta.
+   e.target.value='';
+ }
+});
+$('prev').onclick=async()=>{if(page>1){page--;await renderPage()}};
+$('next').onclick=async()=>{if(page<pdf.numPages){page++;await renderPage()}};
+$('viewMode').onchange=()=>{
+ const panel=$('viewMode').value==='panel';
+ $('pageWrap').style.transform=panel?'scale(1.35)':'none';
+ $('pageWrap').style.transformOrigin='top center';
+ $('pageWrap').style.marginBottom=panel?'12%':'0';
+};
+$('ocrBtn').onclick=async()=>{
+ if(!pdf)return;
+ try{
+ status('Preparando OCR local…');const p=await pdf.getPage(page),vp=p.getViewport({scale:2});
+ const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+ await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+ if(!worker)worker=await Tesseract.createWorker('spa+eng',1,{logger:m=>{if(m.status==='recognizing text')status('Reconociendo texto: '+Math.round((m.progress||0)*100)+'%')}});
+ const result=await worker.recognize(c);
+ const found=(result.data.words||[]).filter(w=>w.text&&w.text.trim());
+ const ratioX=canvas.clientWidth/c.width,ratioY=canvas.clientHeight/c.height;
+ words=found.map(w=>({text:w.text,x:w.bbox.x0*ratioX,y:w.bbox.y0*ratioY,w:(w.bbox.x1-w.bbox.x0)*ratioX,h:(w.bbox.y1-w.bbox.y0)*ratioY}));
+ $('recognized').value=found.map(w=>w.text).join(' ');
+ drawWords();status(`OCR terminado: ${words.length} fragmentos detectados. Revisa el texto antes de leer.`);updateButtons();
+ }catch(err){status('Error de OCR: '+err.message)}
+};
+function drawWords(){
+ overlay.innerHTML='';
+ words.forEach((w,i)=>{const b=document.createElement('button');b.className='word';b.style.left=w.x+'px';b.style.top=w.y+'px';b.style.width=Math.max(w.w,4)+'px';b.style.height=Math.max(w.h,8)+'px';b.title=w.text;b.setAttribute('aria-label',w.text);b.onclick=()=>{activeWord=i;highlight(i);speakText(w.text,i)};overlay.appendChild(b)});
+}
+function highlight(i){[...overlay.children].forEach((el,j)=>el.classList.toggle('active',j===i))}
+function stopSpeech(){if('speechSynthesis'in window)speechSynthesis.cancel();currentUtterance=null;activeWord=-1;[...overlay.children].forEach(el=>el.classList.remove('active'))}
+function getVoice(){const list=speechSynthesis.getVoices();return list.find(v=>v.name===$('voice').value)||list.find(v=>/^es/i.test(v.lang))||null}
+function speakText(text,startIndex=-1){
+ if(!('speechSynthesis'in window)){status('La síntesis de voz no está disponible en este navegador.');return}
+ stopSpeech();const utter=new SpeechSynthesisUtterance(text);currentUtterance=utter;utter.lang='es-ES';utter.rate=Number($('rate').value);const v=getVoice();if(v)utter.voice=v;
+ utter.onboundary=e=>{
+   if(startIndex>=0&&words.length){let idx=startIndex;
+     if(e.charIndex!==undefined){const before=text.slice(0,e.charIndex).trim().split(/\s+/).filter(Boolean).length;idx=Math.min(startIndex+before,words.length-1)}
+     activeWord=idx;highlight(idx);
+   }
+ };
+ utter.onend=()=>{currentUtterance=null;status('Lectura terminada.')};
+ utter.onerror=()=>status('La voz se ha detenido o no está disponible.');
+ speechSynthesis.speak(utter);$('pause').disabled=false;$('stop').disabled=false;status('Reproduciendo voz del iPad…');
+}
+$('play').onclick=()=>speakText($('recognized').value);
+$('readText').onclick=()=>speakText($('recognized').value);
+$('pause').onclick=()=>{if(speechSynthesis.speaking){speechSynthesis.pause();status('Lectura pausada.')}else{speechSynthesis.resume();status('Lectura reanudada.')}};
+$('stop').onclick=stopSpeech;
+$('clear').onclick=()=>{overlay.innerHTML='';words=[];activeWord=-1;updateButtons();status('Resaltado eliminado.')};
+$('rate').oninput=e=>$('rateVal').textContent=Number(e.target.value).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')+'×';
+$('recognized').oninput=updateButtons;
+function populateVoices(){const sel=$('voice'),old=sel.value;sel.innerHTML='<option value="">Automática (español)</option>';speechSynthesis.getVoices().forEach(v=>{if(/^es/i.test(v.lang)){const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' ('+v.lang+')';sel.appendChild(o)}});if(old)sel.value=old}
+if('speechSynthesis'in window){populateVoices();speechSynthesis.onvoiceschanged=populateVoices}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&speechSynthesis.speaking)speechSynthesis.pause()});
+})();
+</script>
+</body></html>
